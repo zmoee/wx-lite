@@ -61,7 +61,7 @@ docker compose up -d
 
 容器参数说明：
 
-- `pid: host` + `cap_add: [SYS_PTRACE]`：读取宿主机微信进程内存以提取密钥；`opts` 同 UID 运行
+- `pid: host` + `cap_add: [SYS_PTRACE]` + `security_opt: [apparmor=unconfined]`：读取宿主机微信进程内存以提取密钥（Docker 默认 AppArmor 会拦截 `/proc/<pid>/maps` 与 `mem`）
 - `network_mode: host`：直接绑定配置里的 Tailscale IP / 127.0.0.1
 - 卷挂载：`文档/xwechat_files`、`.xwechat`（只读，kvcomm 用于图片密钥推导）、`.config/wx-lite`、`.local/share/wx-lite`
 
