@@ -1,0 +1,29 @@
+name: build-image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -t wx-lite:latest .
+
+      - name: Smoke test
+        run: docker run --rm wx-lite:latest --version
+
+      - name: Save image
+        run: docker save wx-lite:latest | gzip -1 > wx-lite-image.tar.gz
+
+      - name: Upload image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wx-lite-image
+          path: wx-lite-image.tar.gz
+          retention-days: 30

@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wx-lite · 微信消息订阅</title>
+<style>
+  :root {
+    --bg: #eef1f5;
+    --panel: #ffffff;
+    --line: #e3e7ee;
+    --line-soft: #edf0f4;
+    --line-strong: #cfd6e0;
+    --text: #1b1f24;
+    --muted: #667085;
+    --faint: #98a2b3;
+    --accent: #1677ff;
+    --accent-dark: #0d5fd6;
+    --accent-soft: #e8f1ff;
+    --green: #0f9d58;
+    --green-soft: #e6f6ee;
+    --red: #d93025;
+    --red-soft: #fdecea;
+    --radius: 12px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px; line-height: 1.5; overflow: hidden;
+  }
+  button { font: inherit; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+
+  /* ---------- buttons (all same radius) ---------- */
+  .btn {
+    border: 1px solid var(--line-strong); background: #fff; color: var(--text);
+    border-radius: var(--radius); padding: 7px 14px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    transition: background .12s, border-color .12s;
+  }
+  .btn:hover { background: #f6f8fb; border-color: #b9c3d2; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
+  .btn.soft { background: var(--accent-soft); border-color: #bcd6ff; color: #0b57c2; font-weight: 600; }
+  .btn.soft:hover { background: #dbe9ff; }
+  .btn.small { padding: 5px 11px; font-size: 12px; }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn.ghost:hover { background: #e9edf3; color: var(--text); }
+  .btn.danger { color: var(--red); }
+  .btn.danger:hover { background: var(--red-soft); border-color: #f3b6b0; }
+  .btn.danger-solid { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+  .btn.danger-solid:hover { background: #b9271d; border-color: #b9271d; }
+
+  /* ---------- layout ---------- */
+  .app {
+    display: grid; grid-template-columns: 308px minmax(0, 1fr);
+    height: 100vh; overflow: hidden;
+  }
+  @media (max-width: 780px) { .app { grid-template-columns: 220px minmax(0, 1fr); } }
+
+  /* ---------- left: session list on the page background ---------- */
+  .side { display: flex; flex-direction: column; min-height: 0; padding: 16px 8px 12px 16px; }
+  .side-head { display: flex; align-items: center; gap: 8px; padding: 0 4px 10px; flex: none; }
+  .side-head .btn { flex: 1; justify-content: center; }
+  .conv-list { flex: 1; overflow-y: auto; min-height: 0; margin-right: -4px; padding-right: 4px; }
+  .conv-item {
+    display: flex; gap: 10px; align-items: center; padding: 11px 10px; cursor: pointer; position: relative;
+    border-bottom: 1px solid var(--line); border-radius: var(--radius);
+  }
+  .conv-item:hover { background: rgba(255,255,255,.68); }
+  .conv-item.active { background: #fff; border-bottom-color: transparent; box-shadow: 0 1px 3px rgba(16,24,40,.08); }
+  .conv-item .meta { flex: 1; min-width: 0; }
+  .conv-item .row1 { display: flex; align-items: center; gap: 6px; }
+  .conv-item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .conv-item .time { font-size: 11px; color: var(--faint); flex: none; }
+  .conv-item .preview { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+  /* hover: hide right-side time / tags, show one centered red delete button */
+  .conv-item .del {
+    position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+    width: 30px; height: 30px; border-radius: var(--radius); border: 1px solid transparent;
+    background: transparent; color: var(--red); font-size: 16px; line-height: 1;
+    display: none; align-items: center; justify-content: center;
+  }
+  .conv-item:hover .del { display: inline-flex; }
+  .conv-item .del:hover { background: var(--red-soft); border-color: #f3b6b0; }
+  .conv-item:hover .time,
+  .conv-item:hover .row1 .tag { visibility: hidden; }
+  .side-empty { padding: 44px 12px; text-align: center; color: var(--muted); font-size: 13px; }
+  .side-empty .big { font-size: 28px; margin-bottom: 8px; }
+
+  /* ---------- avatars ---------- */
+  .avatar {
+    width: 40px; height: 40px; border-radius: var(--radius); flex: none; display: inline-flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 15px; user-select: none; position: relative; overflow: hidden;
+  }
+  .avatar .ini { line-height: 1; }
+  .avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .avatar.sm { width: 34px; height: 34px; font-size: 13px; }
+  .tag { font-size: 10px; padding: 1px 6px; border-radius: var(--radius); background: #eef1f5; color: var(--muted); flex: none; line-height: 1.5; }
+  .tag.group { background: var(--green-soft); color: var(--green); }
+  .tag.unread { background: var(--red); color: #fff; padding: 0 6px; font-weight: 600; }
+
+  /* ---------- right: one big card for the chat ---------- */
+  .main { min-width: 0; min-height: 0; display: flex; padding: 16px 16px 16px 8px; }
+  .placeholder {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    color: var(--muted); text-align: center;
+  }
+  .placeholder .big { font-size: 40px; }
+  .placeholder .sub { font-size: 12px; color: var(--faint); }
+  .chat-card {
+    flex: 1; min-width: 0; min-height: 0; background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); box-shadow: 0 6px 24px rgba(16, 24, 40, .06);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .chat-head {
+    display: flex; align-items: center; gap: 10px; padding: 12px 16px; flex: none;
+    border-bottom: 1px solid var(--line); background: transparent;
+  }
+  .chat-head .title { min-width: 0; display: flex; flex-direction: column; }
+  .chat-head .name { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
+  .chat-head .actions { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
+
+  .messages { flex: 1; overflow-y: auto; padding: 18px 22px 26px; background: transparent; }
+  .day-divider { text-align: center; margin: 14px 0; color: var(--faint); font-size: 11px; }
+  .day-divider span { background: #eef1f5; padding: 2px 10px; border-radius: var(--radius); }
+  .msg { display: flex; gap: 9px; margin: 12px 0; align-items: flex-start; }
+  .msg.self { flex-direction: row-reverse; }
+  .msg .body { max-width: 72%; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+  .msg.self .body { align-items: flex-end; }
+  .msg .who { font-size: 11px; color: var(--faint); margin-bottom: 3px; display: flex; gap: 6px; align-items: baseline; }
+  .msg .who b { color: var(--muted); font-weight: 500; }
+  .bubble {
+    background: #f6f8fa; border: 1px solid transparent; border-radius: var(--radius);
+    padding: 8px 12px; white-space: pre-wrap; word-break: break-word;
+  }
+  .msg.self .bubble { background: var(--accent); color: #fff; }
+  .msg.self .bubble .quote { background: rgba(255,255,255,.16); border-left-color: rgba(255,255,255,.55); color: #eaf2ff; }
+  .bubble .quote { background: #eef1f5; border-left: 3px solid #b8c2d1; border-radius: var(--radius); padding: 4px 8px; margin-bottom: 6px; font-size: 12px; color: #596273; }
+  .bubble .media { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; opacity: .85; }
+  .bubble a { color: var(--accent); word-break: break-all; }
+  .msg.self .bubble a { color: #dbe9ff; }
+  .bubble.media-bubble { padding: 4px; background: #f6f8fa; }
+  .msg.self .bubble.media-bubble { background: var(--accent); }
+  /* images keep their natural aspect ratio and size (never cropped into a square) */
+  .media-img { display: block; width: auto; height: auto; max-width: 300px; max-height: 360px; border-radius: var(--radius); cursor: zoom-in; }
+  .media-fallback { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; padding: 6px 8px; color: var(--muted); }
+  .video-thumb { position: relative; display: inline-block; }
+  .video-thumb .play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 28px; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.6); pointer-events: none; }
+  .video-cap { font-size: 11px; padding: 3px 6px 2px; color: var(--muted); }
+  .sys-msg { text-align: center; margin: 12px 0; }
+  .sys-msg span { background: #eef1f5; color: var(--muted); font-size: 11px; padding: 3px 10px; border-radius: var(--radius); display: inline-block; max-width: 85%; }
+
+  /* ---------- lightbox (in-page image viewer) ---------- */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 40; background: rgba(10, 14, 20, .82);
+    display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+  }
+  .lb-inner { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 96vw; max-height: 94vh; overflow: auto; cursor: default; }
+  .lb-inner img { display: block; max-width: 94vw; max-height: 84vh; width: auto; height: auto; border-radius: var(--radius); background: #fff; }
+  .lb-meta { color: #d7dde6; font-size: 12px; background: rgba(0,0,0,.4); padding: 4px 12px; border-radius: var(--radius); }
+  .lb-close { position: fixed; top: 16px; right: 18px; width: 36px; height: 36px; border: 1px solid rgba(255,255,255,.25); background: rgba(0,0,0,.35); color: #fff; border-radius: var(--radius); font-size: 18px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+  .lb-close:hover { background: rgba(255,255,255,.18); }
+
+  /* ---------- modal ---------- */
+  .overlay { position: fixed; inset: 0; background: rgba(16, 24, 40, .42); z-index: 20; display: flex; align-items: center; justify-content: center; padding: 20px; }
+  .modal { background: #fff; border-radius: var(--radius); width: 560px; max-width: 100%; max-height: 84vh; display: flex; flex-direction: column; box-shadow: 0 24px 60px rgba(16,24,40,.24); overflow: hidden; }
+  .modal.small { width: 380px; }
+  .modal-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; border-bottom: 1px solid var(--line); flex: none; }
+  .modal-head h3 { margin: 0; font-size: 16px; }
+  .modal-body { padding: 14px 18px; overflow-y: auto; }
+  .modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; flex: none; }
+  .modal input[type="text"], .modal input[type="search"], .modal input[type="date"] {
+    width: 100%; padding: 9px 12px; border: 1px solid var(--line-strong); border-radius: var(--radius); font: inherit; color: var(--text); background: #fff; outline: none;
+  }
+  .modal input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .pick-list { margin-top: 10px; display: flex; flex-direction: column; }
+  .pick-item { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line-soft); }
+  .pick-item .meta { flex: 1; min-width: 0; }
+  .pick-item .name { font-weight: 600; }
+  .pick-item .desc { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picked-label { font-size: 12px; color: var(--muted); margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pill { background: var(--accent-soft); color: #0b57c2; border-radius: var(--radius); padding: 2px 8px; font-size: 12px; }
+  .field-label { font-size: 12px; color: var(--muted); margin: 14px 0 6px; }
+  .link-box { display: flex; align-items: center; gap: 6px; background: #f7f8fa; border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 8px; margin-top: 6px; }
+  .link-box code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 12px; color: #344054; }
+  .result { margin-top: 14px; border: 1px solid #bcd6ff; background: #f5f9ff; border-radius: var(--radius); padding: 12px; }
+  .result .ok { color: #0b57c2; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .existing { margin-top: 16px; border-top: 1px dashed var(--line); padding-top: 12px; }
+  .existing-item { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; margin-top: 8px; }
+  .existing-item .top { display: flex; align-items: center; gap: 8px; }
+  .existing-item .top b { flex: 1; }
+  .existing-item .pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .existing-item .pills .pill { background: #f1f3f6; color: var(--muted); }
+  .existing-item .ops { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  details { margin-top: 8px; }
+  details summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+  .confirm-msg { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  .confirm-msg b { color: var(--text); }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(16px);
+    background: #1b1f24; color: #fff; padding: 8px 16px; border-radius: var(--radius); font-size: 13px;
+    opacity: 0; pointer-events: none; transition: opacity .16s, transform .16s; z-index: 50;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="app">
+  <aside class="side">
+    <div class="side-head">
+      <button class="btn soft" id="addBtn">＋ 添加会话</button>
+    </div>
+    <div class="conv-list" id="convList"></div>
+  </aside>
+
+  <main class="main">
+    <div class="placeholder" id="chatEmpty">
+      <div class="big">💬</div>
+      <div>从左侧选择一个会话查看聊天记录</div>
+      <div class="sub">还没有会话？点击左上角「添加会话」</div>
+    </div>
+
+    <section class="chat-card" id="chatCard" hidden>
+      <header class="chat-head">
+        <span id="chatAvatar"></span>
+        <div class="title">
+          <div class="name" id="chatName"></div>
+        </div>
+        <div class="actions">
+          <button class="btn ghost small" id="refreshBtn">刷新</button>
+          <button class="btn primary small" id="exportBtn">导出链接</button>
+        </div>
+      </header>
+      <div class="messages" id="messages"></div>
+    </section>
+  </main>
+</div>
+
+<!-- 大图预览 -->
+<div class="lightbox" id="lightbox" hidden>
+  <div class="lb-inner">
+    <img id="lbImg" alt="">
+    <div class="lb-meta" id="lbMeta"></div>
+  </div>
+  <button class="lb-close" id="lbClose" title="关闭">×</button>
+</div>
+
+<!-- 添加会话 -->
+<div class="overlay" id="addModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="添加会话">
+    <div class="modal-head">
+      <h3>添加会话</h3>
+      <button class="btn ghost small" data-close="addModal">关闭</button>
+    </div>
+    <div class="modal-body">
+      <input type="search" id="addSearch" placeholder="搜索会话名 / 群名 / ID…" autocomplete="off">
+      <div class="pick-list" id="pickList"></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn primary" data-close="addModal">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 导出链接 -->
+<div class="overlay" id="exportModal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="导出链接">
+    <div class="modal-head">
+      <h3>导出订阅链接</h3>
+      <button class="btn ghost small" data-close="exportModal">关闭</button>
+    </div>
+    <div class="modal-body" id="exportBody"></div>
+    <div class="modal-foot">
+      <button class="btn" data-close="exportModal">关闭</button>
+      <button class="btn primary" id="exportSubmit">生成 / 更新链接</button>
+    </div>
+  </div>
+</div>
+
+<!-- 二次确认弹窗 -->
+<div class="overlay" id="confirmModal" hidden>
+  <div class="modal small" role="alertdialog" aria-modal="true" aria-label="确认操作">
+    <div class="modal-head">
+      <h3 id="confirmTitle">确认</h3>
+    </div>
+    <div class="modal-body">
+      <p class="confirm-msg" id="confirmMsg"></p>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="confirmCancel">取消</button>
+      <button class="btn danger-solid" id="confirmOk">删除</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const COLORS = ["#1677ff", "#0f9d58", "#e37400", "#9333ea", "#d93025", "#0891b2", "#c026d3", "#ea580c", "#4f46e5", "#0d9488"];
+
+const state = {
+  overview: null,
+  allSessions: [],
+  added: [],
+  bindings: [],
+  activeId: null,
+  conv: null,
+  lastExport: null,
+  addQuery: "",
+};
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escAttr(s) { return esc(s).replace(/\n/g, "&#10;"); }
+function hashStr(s) { let h = 0; for (const ch of String(s || "")) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h; }
+function colorFor(key) { return COLORS[hashStr(key) % COLORS.length]; }
+function initialOf(name) { const t = String(name || "?").trim(); return t ? [...t][0].toUpperCase() : "?"; }
+function avatarHtml(name, key, cls) {
+  const k = key || "";
+  const img = k ? `<img src="/avatar/${encodeURIComponent(k)}" alt="" loading="lazy" onerror="this.remove()">` : "";
+  return `<span class="avatar ${cls || ""}" style="background:${colorFor(k || name)}"><span class="ini">${esc(initialOf(name))}</span>${img}</span>`;
+}
+function pad(n) { return String(n).padStart(2, "0"); }
+function fmtClock(ts) { if (!ts) return ""; const d = new Date(ts * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function fmtShort(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), now = new Date();
+  if (d.toDateString() === now.toDateString()) return fmtClock(ts);
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}-${pad(d.getDate())}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function baseUrl() { return (state.overview && state.overview.base_url) || location.origin; }
+function toast(msg) {
+  const el = $("#toast"); el.textContent = msg; el.classList.add("show");
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove("show"), 1800);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); toast("已复制"); }
+  catch (e) {
+    const ta = document.createElement("textarea"); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); toast("已复制"); } catch (_) { toast("复制失败，请手动复制"); }
+    ta.remove();
+  }
+}
+async function jsonFetch(url, opts) {
+  const res = await fetch(url, opts);
+  let data = {};
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) throw new Error(data.error || `请求失败（${res.status}）`);
+  return data;
+}
+
+/* ---------- custom confirm dialog ---------- */
+
+let confirmResolver = null;
+function confirmDialog({ title = "确认", message = "", okText = "删除" }) {
+  return new Promise((resolve) => {
+    confirmResolver = resolve;
+    $("#confirmTitle").textContent = title;
+    $("#confirmMsg").innerHTML = message;
+    $("#confirmOk").textContent = okText;
+    $("#confirmModal").hidden = false;
+  });
+}
+function closeConfirm(result) {
+  $("#confirmModal").hidden = true;
+  const r = confirmResolver; confirmResolver = null;
+  if (r) r(result);
+}
+$("#confirmOk").addEventListener("click", () => closeConfirm(true));
+$("#confirmCancel").addEventListener("click", () => closeConfirm(false));
+$("#confirmModal").addEventListener("click", (e) => { if (e.target === $("#confirmModal")) closeConfirm(false); });
+
+/* ---------- lightbox ---------- */
+
+function openLightbox(src) {
+  const img = $("#lbImg");
+  $("#lbMeta").textContent = "加载中…";
+  img.onload = () => { $("#lbMeta").textContent = `实际分辨率 ${img.naturalWidth} × ${img.naturalHeight} · 点击空白处或按 Esc 关闭`; };
+  img.onerror = () => { $("#lbMeta").textContent = "图片加载失败"; };
+  img.src = src;
+  $("#lightbox").hidden = false;
+}
+function closeLightbox() { $("#lightbox").hidden = true; $("#lbImg").removeAttribute("src"); }
+$("#lightbox").addEventListener("click", (e) => { if (e.target === $("#lightbox") || e.target === $("#lbClose")) closeLightbox(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("#lightbox").hidden) { closeLightbox(); return; }
+  if (!$("#confirmModal").hidden) { closeConfirm(false); return; }
+  document.querySelectorAll(".overlay:not(#confirmModal)").forEach((ov) => { ov.hidden = true; });
+});
+
+/* ---------- data loading ---------- */
+
+async function loadAll(keepActive = true) {
+  const [ov, se, ad, bi] = await Promise.all([
+    jsonFetch("/api/overview"),
+    jsonFetch("/api/sessions"),
+    jsonFetch("/api/added"),
+    jsonFetch("/api/bindings"),
+  ]);
+  state.overview = ov;
+  state.allSessions = se.sessions || [];
+  state.added = ad.sessions || [];
+  state.bindings = bi.bindings || [];
+  if (!keepActive || !state.added.some((s) => s.id === state.activeId)) {
+    state.activeId = state.added.length ? state.added[0].id : null;
+  }
+  renderSidebar();
+  if (state.activeId) selectSession(state.activeId); else showPlaceholder();
+}
+async function reloadAdded() {
+  const ad = await jsonFetch("/api/added");
+  state.added = ad.sessions || [];
+  if (!state.added.some((s) => s.id === state.activeId)) {
+    state.activeId = state.added.length ? state.added[0].id : null;
+  }
+  renderSidebar();
+  if (state.activeId) selectSession(state.activeId); else showPlaceholder();
+}
+async function reloadBindings() {
+  const bi = await jsonFetch("/api/bindings");
+  state.bindings = bi.bindings || [];
+}
+
+/* ---------- sidebar ---------- */
+
+function renderSidebar() {
+  const list = $("#convList");
+  if (!state.added.length) {
+    list.innerHTML = `<div class="side-empty"><div class="big">📥</div>还没有添加会话<br>点击上方「添加会话」把需要的聊天加进来</div>`;
+    return;
+  }
+  list.innerHTML = state.added.map((s) => {
+    const active = s.id === state.activeId;
+    const unread = s.unread_count > 0 ? `<span class="tag unread">${s.unread_count}</span>` : "";
+    const preview = s.last_text ? `${s.last_sender ? s.last_sender + "：" : ""}${s.last_text}` : "（暂无消息）";
+    return `<div class="conv-item ${active ? "active" : ""}" data-id="${esc(s.id)}">
+      ${avatarHtml(s.name, s.id)}
+      <div class="meta">
+        <div class="row1"><span class="name">${esc(s.name)}</span>${s.is_group ? '<span class="tag group">群</span>' : ""}${unread}<span class="time">${fmtShort(s.last_timestamp)}</span></div>
+        <div class="preview">${esc(preview)}</div>
+      </div>
+      <button class="del" data-remove="${esc(s.id)}" title="移除会话">✕</button>
+    </div>`;
+  }).join("");
+  list.querySelectorAll(".conv-item").forEach((el) => {
+    el.addEventListener("click", () => selectSession(el.dataset.id));
+  });
+  list.querySelectorAll("[data-remove]").forEach((btn) => {
+    btn.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const id = btn.dataset.remove;
+      const s = state.added.find((x) => x.id === id);
+      const ok = await confirmDialog({
+        title: "移除会话",
+        message: `确定把 <b>${esc(s ? s.name : id)}</b> 从左侧会话列表移除吗？<br>不会删除微信里的聊天记录，只是不再在这里显示和导出。`,
+        okText: "移除",
+      });
+      if (!ok) return;
+      try {
+        await jsonFetch(`/api/added/${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (state.activeId === id) { state.activeId = null; state.conv = null; }
+        await reloadAdded();
+        toast("已移除");
+      } catch (e) { toast(e.message); }
+    });
+  });
+}
+
+/* ---------- chat panel ---------- */
+
+function showPlaceholder() {
+  $("#chatCard").hidden = true;
+  $("#chatEmpty").hidden = false;
+}
+async function selectSession(id) {
+  if (!id) { showPlaceholder(); return; }
+  state.activeId = id;
+  renderSidebar();
+  $("#chatEmpty").hidden = true;
+  $("#chatCard").hidden = false;
+  const meta = state.added.find((s) => s.id === id) || state.allSessions.find((s) => s.id === id) || { id, name: id };
+  $("#chatAvatar").innerHTML = avatarHtml(meta.name, meta.id);
+  $("#chatName").innerHTML = `<span>${esc(meta.name)}</span>${meta.is_group ? '<span class="tag group">群聊</span>' : '<span class="tag">私聊</span>'}`;
+  $("#messages").innerHTML = `<div class="placeholder"><div>加载消息…</div></div>`;
+  try {
+    const data = await jsonFetch(`/api/conversation?session=${encodeURIComponent(id)}&limit=300`);
+    if (state.activeId !== id) return;
+    state.conv = data;
+    renderChat(data, meta);
+  } catch (e) {
+    if (state.activeId !== id) return;
+    $("#messages").innerHTML = `<div class="placeholder"><div>加载失败：${esc(e.message)}</div></div>`;
+  }
+}
+const KIND_LABEL = { voice: "🎤 语音", emoji: "😀 表情", card: "👤 名片", location: "📍 位置", appmsg: "🔗 卡片", file: "📄 文件", other: "消息" };
+function mediaHtml(m) {
+  if (m.kind === "image") {
+    if (m.media_id) {
+      return `<img class="media-img" src="/media/${esc(m.media_id)}" alt="图片" loading="lazy" data-lightbox="/media/${esc(m.media_id)}"
+        onerror="this.closest('.bubble').innerHTML='<span class=&quot;media&quot;>🖼 图片（本地未缓存）</span>'">`;
+    }
+    return `<span class="media">🖼 图片</span>`;
+  }
+  if (m.kind === "video") {
+    if (m.media_id) {
+      return `<span class="video-thumb"><img class="media-img" src="/video-thumb/${esc(m.media_id)}" alt="视频缩略图" loading="lazy"
+          data-lightbox="/video-thumb/${esc(m.media_id)}"
+          onerror="this.closest('.bubble').innerHTML='<span class=&quot;media&quot;>🎬 视频</span>'"><span class="play">▶</span></span><div class="video-cap">视频（本地仅缩略图）</div>`;
+    }
+    return `<span class="media">🎬 视频</span>`;
+  }
+  return null;
+}
+function bubbleContent(m) {
+  if (m.kind === "quote") {
+    const r = m.reply_to || {};
+    return `<div class="quote">回复 ${esc(r.sender || "")}：${esc(r.text || "")}</div><div>${esc(m.text || "")}</div>`;
+  }
+  if (m.kind === "link") {
+    return `<div>${esc(m.text || "链接")}</div>${m.url ? `<div><a href="${esc(m.url)}" target="_blank" rel="noopener noreferrer">${esc(m.url)}</a></div>` : ""}`;
+  }
+  const media = mediaHtml(m);
+  if (media) return media;
+  if (KIND_LABEL[m.kind]) return `<span class="media">${KIND_LABEL[m.kind]}</span>`;
+  return esc(m.text || "");
+}
+function renderChat(data, meta) {
+  const s = data.session || meta;
+  $("#chatAvatar").innerHTML = avatarHtml(s.name, s.id);
+  $("#chatName").innerHTML = `<span>${esc(s.name)}</span>${s.is_group ? '<span class="tag group">群聊</span>' : '<span class="tag">私聊</span>'}`;
+  const box = $("#messages");
+  const msgs = data.messages || [];
+  if (!msgs.length) {
+    box.innerHTML = `<div class="placeholder"><div>这个会话还没有消息</div></div>`;
+    return;
+  }
+  let html = "", lastDate = "";
+  for (const m of msgs) {
+    const date = m.date || (m.time || "").slice(0, 10);
+    if (date !== lastDate) { html += `<div class="day-divider"><span>${esc(date)}</span></div>`; lastDate = date; }
+    if (m.kind === "system") {
+      html += `<div class="sys-msg"><span>${esc(m.text || "")}</span></div>`;
+      continue;
+    }
+    const self = !!(m.sender && m.sender.is_self);
+    const senderName = self ? "我" : ((m.sender && m.sender.name) || "未知");
+    const senderKey = (m.sender && m.sender.wxid) || "";
+    const who = `<span class="who"><b>${esc(senderName)}</b><span>${esc(fmtClock(m.ts))}</span></span>`;
+    const isMedia = (m.kind === "image" || m.kind === "video") && m.media_id;
+    html += `<div class="msg ${self ? "self" : ""}">
+      ${avatarHtml(senderName, senderKey, "sm")}
+      <div class="body">${who}<div class="bubble ${isMedia ? "media-bubble" : ""}">${bubbleContent(m)}</div></div>
+    </div>`;
+  }
+  box.innerHTML = html;
+  box.querySelectorAll("[data-lightbox]").forEach((img) => {
+    img.addEventListener("click", () => openLightbox(img.dataset.lightbox));
+  });
+  requestAnimationFrame(() => { box.scrollTop = box.scrollHeight; });
+}
+
+/* ---------- add-session modal ---------- */
+
+function openModal(id) { $(id).hidden = false; }
+function closeModal(id) { $(id).hidden = true; }
+
+function renderAddModal() {
+  const addedIds = new Set(state.added.map((s) => s.id));
+  const q = state.addQuery.trim().toLowerCase();
+  const list = state.allSessions.filter((s) => {
+    if (!q) return true;
+    return `${s.name} ${s.id} ${s.summary || ""} ${s.last_text || ""}`.toLowerCase().includes(q);
+  });
+  const box = $("#pickList");
+  if (!list.length) { box.innerHTML = `<div class="side-empty">没有匹配的会话</div>`; return; }
+  box.innerHTML = list.map((s) => {
+    const isAdded = addedIds.has(s.id);
+    return `<div class="pick-item">
+      ${avatarHtml(s.name, s.id, "sm")}
+      <div class="meta">
+        <div class="name">${esc(s.name)} ${s.is_group ? '<span class="tag group">群</span>' : '<span class="tag">私聊</span>'}</div>
+        <div class="desc">${s.message_count} 条消息 · ${fmtShort(s.last_timestamp) || "暂无消息"}${s.last_text ? " · " + esc(s.last_text) : ""}</div>
+      </div>
+      <button class="btn small ${isAdded ? "" : "soft"}" data-add="${esc(s.id)}" ${isAdded || !s.message_count ? "disabled" : ""}>${isAdded ? "已添加" : (s.message_count ? "添加" : "无消息")}</button>
+    </div>`;
+  }).join("");
+  box.querySelectorAll("[data-add]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const ad = await jsonFetch("/api/added", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessions: [btn.dataset.add] }),
+        });
+        state.added = ad.sessions || [];
+        if (!state.activeId && state.added.length) state.activeId = state.added[0].id;
+        renderSidebar(); renderAddModal();
+        if (state.activeId && !state.conv) selectSession(state.activeId);
+        toast("已添加");
+      } catch (e) { toast(e.message); }
+    });
+  });
+}
+
+/* ---------- export modal ---------- */
+
+function memorySnippet(b) {
+  const base = baseUrl();
+  const feed = `${base}${b.feed_path}`;
+  const history = `${base}${b.history_path.replace("{date}", "YYYY-MM-DD")}`;
+  const names = b.sessions.map((id) => {
+    const s = state.allSessions.find((x) => x.id === id) || state.added.find((x) => x.id === id);
+    return s ? s.name : id;
+  }).join("、");
+  return `## 微信消息源（wx-lite）
+- 绑定会话：${names}
+- 新消息：GET ${feed}（JSON；返回 next_cursor，下次带 ?since=<next_cursor> 读增量）
+- 某天完整记录：GET ${history}
+- 每条消息的 sender.name 是发送人，sender.is_self=true 表示自己发的`;
+}
+
+function renderExportModal() {
+  const box = $("#exportBody");
+  const base = baseUrl();
+  const names = [...new Set(state.bindings.map((b) => b.name))];
+  const activeBinding = state.lastExport;
+  let html = "";
+
+  const activeSession = state.added.find((s) => s.id === state.activeId) || null;
+  if (!activeSession) {
+    html += `<div class="note" style="margin-top:0">请先在左侧选择一个会话，再导出链接。</div>`;
+  } else {
+    html += `<div class="picked-label">当前会话（一个链接只绑定这一个会话）：<span class="pill">${esc(activeSession.name)}</span></div>`;
+    html += `<div class="field-label">项目名称（同名项目会更新为绑定当前会话）</div>
+      <input type="text" id="exportName" list="bindingNames" maxlength="60" placeholder="例如 boss / my-project" value="${esc(activeBinding ? activeBinding.name : "")}" autocomplete="off">
+      <datalist id="bindingNames">${names.map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>`;
+  }
+
+  if (activeBinding) {
+    const feed = `${base}${activeBinding.feed_path}`;
+    const histTpl = `${base}${activeBinding.history_path.replace("{date}", "YYYY-MM-DD")}`;
+    html += `<div class="result">
+      <div class="ok">✓ 绑定「${esc(activeBinding.name)}」已就绪（实时更新）</div>
+      <div class="link-box"><span class="pill">订阅链接</span><code title="${esc(feed)}">${esc(feed)}</code><button class="btn small" data-copy="${esc(feed)}">复制</button></div>
+      <div class="note">这个链接直接返回 JSON；同步服务每 5 秒检查微信新消息，链接里的数据会自动是最新的，不需要重新导出。</div>
+      <div style="margin-top:8px"><button class="btn small" data-copy="${escAttr(memorySnippet(activeBinding))}">复制项目记忆片段</button></div>
+      <details>
+        <summary>按天记录是什么？</summary>
+        <div class="note">订阅链接返回最新 / 增量消息；想看某一天的完整记录，选个日期得到另一个只读地址（同一个令牌、同一个绑定范围）：</div>
+        <div class="link-box"><input type="date" id="histDate" style="width:auto"><button class="btn small" id="histCopy">复制某天链接</button></div>
+        <div class="link-box"><code id="histUrl">${esc(histTpl)}</code></div>
+      </details>
+    </div>`;
+  }
+
+  html += `<div class="existing"><div class="field-label" style="margin-top:0">已有绑定（${state.bindings.length}）</div>`;
+  if (!state.bindings.length) {
+    html += `<div class="note">还没有绑定</div>`;
+  } else {
+    for (const b of state.bindings) {
+      const bnames = b.sessions.map((id) => {
+        const s = state.allSessions.find((x) => x.id === id);
+        return `<span class="pill">${esc(s ? s.name : id)}</span>`;
+      }).join("");
+      const feed = `${base}${b.feed_path}`;
+      html += `<div class="existing-item" data-binding="${esc(b.id)}">
+        <div class="top"><b>${esc(b.name)}</b><span class="note" style="margin:0">${esc((b.created_at || "").replace("T", " ").slice(0, 16))}</span></div>
+        <div class="pills">${bnames || '<span class="pill">（会话不存在）</span>'}</div>
+        <div class="link-box"><code title="${esc(feed)}">${esc(feed)}</code><button class="btn small" data-copy="${esc(feed)}">复制</button></div>
+        <div class="ops">
+          <button class="btn small" data-bact="memory" data-id="${esc(b.id)}">复制记忆片段</button>
+          <button class="btn small" data-bact="rotate" data-id="${esc(b.id)}">轮换令牌</button>
+          <button class="btn small danger" data-bact="delete" data-id="${esc(b.id)}">解绑</button>
+        </div>
+      </div>`;
+    }
+  }
+  html += `</div>`;
+  box.innerHTML = html;
+
+  box.querySelectorAll("[data-copy]").forEach((btn) => btn.addEventListener("click", () => copyText(btn.dataset.copy)));
+  box.querySelectorAll("[data-bact]").forEach((btn) => btn.addEventListener("click", async () => {
+    const id = btn.dataset.id;
+    try {
+      if (btn.dataset.bact === "memory") {
+        const b = state.bindings.find((x) => x.id === id);
+        if (b) copyText(memorySnippet(b));
+      } else if (btn.dataset.bact === "rotate") {
+        const res = await jsonFetch(`/api/bindings/${id}/rotate`, { method: "POST" });
+        state.lastExport = res.binding;
+        await reloadBindings(); renderExportModal(); toast("令牌已轮换，旧链接失效");
+      } else if (btn.dataset.bact === "delete") {
+        const b = state.bindings.find((x) => x.id === id);
+        const ok = await confirmDialog({
+          title: "解绑链接",
+          message: `确定解绑 <b>${esc(b ? b.name : id)}</b> 吗？<br>解绑后这个订阅链接会立即失效，已发给 Agent 的地址将无法再读取。`,
+          okText: "解绑",
+        });
+        if (!ok) return;
+        await jsonFetch(`/api/bindings/${id}`, { method: "DELETE" });
+        if (state.lastExport && state.lastExport.id === id) state.lastExport = null;
+        await reloadBindings(); renderExportModal(); toast("已解绑");
+      }
+    } catch (e) { toast(e.message); }
+  }));
+
+  const histDate = $("#histDate"), histUrl = $("#histUrl"), histCopy = $("#histCopy");
+  if (histDate && histUrl && activeBinding) {
+    const updateHist = () => {
+      const d = histDate.value || new Date().toISOString().slice(0, 10);
+      histUrl.textContent = `${base}${activeBinding.history_path.replace("{date}", d)}`;
+      histCopy.dataset.copy = histUrl.textContent;
+    };
+    histDate.addEventListener("change", updateHist);
+    histCopy.addEventListener("click", () => copyText(histUrl.textContent));
+    updateHist();
+  }
+}
+
+/* ---------- events ---------- */
+
+$("#addBtn").addEventListener("click", () => {
+  state.addQuery = ""; $("#addSearch").value = "";
+  renderAddModal(); openModal("#addModal");
+  setTimeout(() => $("#addSearch").focus(), 30);
+});
+$("#addSearch").addEventListener("input", (e) => { state.addQuery = e.target.value; renderAddModal(); });
+
+$("#exportBtn").addEventListener("click", () => {
+  if (state.lastExport && !(state.lastExport.sessions || []).includes(state.activeId)) state.lastExport = null;
+  renderExportModal(); openModal("#exportModal");
+});
+$("#exportSubmit").addEventListener("click", async () => {
+  const input = $("#exportName");
+  const name = input ? input.value.trim() : "";
+  const activeSession = state.added.find((s) => s.id === state.activeId) || null;
+  if (!activeSession) { toast("请先在左侧选择一个会话"); return; }
+  if (!name) { toast("请填写项目名称"); input && input.focus(); return; }
+  try {
+    const res = await jsonFetch("/api/bindings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, sessions: [activeSession.id] }),
+    });
+    state.lastExport = res.binding;
+    await reloadBindings();
+    renderExportModal();
+    toast("链接已生成");
+  } catch (e) { toast(e.message); }
+});
+
+$("#refreshBtn").addEventListener("click", async () => {
+  try { await loadAll(true); toast("已刷新"); } catch (e) { toast(e.message); }
+});
+
+document.querySelectorAll("[data-close]").forEach((btn) => btn.addEventListener("click", () => closeModal("#" + btn.dataset.close)));
+document.querySelectorAll(".overlay").forEach((ov) => ov.addEventListener("click", (e) => {
+  if (e.target !== ov) return;
+  if (ov.id === "confirmModal") { closeConfirm(false); return; }
+  ov.hidden = true;
+}));
+
+loadAll().catch((e) => {
+  $("#convList").innerHTML = `<div class="side-empty">加载失败：${esc(e.message)}</div>`;
+});
+</script>
+</body>
+</html>

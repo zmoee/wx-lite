@@ -1,0 +1,40 @@
+x-wx-lite: &wx-lite
+  image: wx-lite:latest
+  restart: unless-stopped
+  init: true
+  user: "${WX_UID:-1000}:${WX_GID:-1000}"
+  # The container reads WeChat's DB files and the host WeChat process memory.
+  pid: host
+  cap_add:
+    - SYS_PTRACE
+  network_mode: host
+  environment:
+    HOME: "${WX_HOME:?set WX_HOME in .env}"
+    TZ: "${WX_TZ:-Asia/Shanghai}"
+  volumes:
+    # Mounted at the same absolute path so config.json paths work unchanged.
+    - "${WX_HOME}/文档/xwechat_files:${WX_HOME}/文档/xwechat_files"
+    - "${WX_HOME}/.xwechat:${WX_HOME}/.xwechat:ro"
+    - "${WX_HOME}/.config/wx-lite:${WX_HOME}/.config/wx-lite"
+    - "${WX_HOME}/.local/share/wx-lite:${WX_HOME}/.local/share/wx-lite"
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+services:
+  wx-lite-watch:
+    <<: *wx-lite
+    container_name: wx-lite-watch
+    command: ["watch", "--interval", "5"]
+
+  wx-lite-serve-local:
+    <<: *wx-lite
+    container_name: wx-lite-serve-local
+    command: ["serve", "--host", "127.0.0.1", "--port", "8400"]
+
+  wx-lite-serve-tailnet:
+    <<: *wx-lite
+    container_name: wx-lite-serve-tailnet
+    command: ["serve"]
