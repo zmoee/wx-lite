@@ -21,6 +21,3 @@ wx-lite = "wx_lite.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["wx_lite"]
-
-[tool.hatch.build.targets.wheel.force-include]
-"wx_lite/static" = "wx_lite/static"
